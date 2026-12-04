@@ -17,14 +17,12 @@ public final class Config {
     public static final String KEY_ANDROID = "hide_android_nonstd";
     public static final String KEY_LOCAL_TMP = "hide_local_tmp";
     public static final String KEY_PTY = "hide_pty";
-    public static final String KEY_BOOT = "apply_on_boot";
 
     public static final boolean DEF_RECOVERY = true;
     public static final boolean DEF_SDCARD = false;
     public static final boolean DEF_ANDROID = true;
     public static final boolean DEF_LOCAL_TMP = true;
     public static final boolean DEF_PTY = false;
-    public static final boolean DEF_BOOT = true;
 
     public static HideRules load(SharedPreferences p) {
         return new HideRules(

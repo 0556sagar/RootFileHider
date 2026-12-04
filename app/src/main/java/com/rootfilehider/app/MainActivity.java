@@ -18,8 +18,6 @@ import androidx.core.view.WindowInsetsCompat;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputEditText;
@@ -77,8 +75,6 @@ public class MainActivity extends AppCompatActivity {
                 "Top-level folders that stay visible when \"Hide Non-standard /sdcard Paths\" is on.",
                 "Folder name (e.g. MyAppFolder)", false);
 
-        final ExtendedFloatingActionButton fab = findViewById(R.id.applyFab);
-        fab.setOnClickListener(v -> applyToKernel(fab));
     }
 
     @Override
@@ -93,7 +89,6 @@ public class MainActivity extends AppCompatActivity {
         final MaterialCardView card = findViewById(R.id.statusCard);
         final TextView title = findViewById(R.id.statusTitle);
         final TextView module = findViewById(R.id.statusModule);
-        final TextView rootLine = findViewById(R.id.statusRoot);
 
         boolean active = isModuleActive();
         int bg = MaterialColors.getColor(card, active
@@ -103,25 +98,12 @@ public class MainActivity extends AppCompatActivity {
                 ? com.google.android.material.R.attr.colorOnPrimaryContainer
                 : com.google.android.material.R.attr.colorOnErrorContainer);
         card.setCardBackgroundColor(bg);
-        for (TextView t : new TextView[]{title, module, rootLine}) t.setTextColor(fg);
+        for (TextView t : new TextView[]{title, module}) t.setTextColor(fg);
 
         title.setText(active ? "Module active" : "Module not active");
         module.setText(active
                 ? "LSPosed hooks are enabled. Select the apps to protect in the module scope."
                 : "Enable Root File Hider in LSPosed and select the apps to protect, then reopen this screen.");
-        rootLine.setText("Root / SuSFS: checking…");
-
-        new Thread(() -> {
-            final SusfsApplier.Status st = SusfsApplier.status();
-            runOnUiThread(() -> {
-                if (isFinishing()) return;
-                String s;
-                if (!st.root) s = "Root / SuSFS: root not granted (needed for kernel-level hiding)";
-                else if (!st.susfs) s = "Root / SuSFS: root OK, ksu_susfs not found";
-                else s = "Root / SuSFS: ready" + (st.version.isEmpty() ? "" : " (" + st.version + ")");
-                rootLine.setText(s);
-            });
-        }).start();
     }
 
     // ---------------------------------------------------------------- toggles
@@ -139,8 +121,6 @@ public class MainActivity extends AppCompatActivity {
                         null, Config.DEF_LOCAL_TMP),
                 new Toggle(Config.KEY_PTY, "Hide Suspicious PTYs",
                         "Entries in /dev/pts", Config.DEF_PTY),
-                new Toggle(Config.KEY_BOOT, "Apply on boot",
-                        "Re-send kernel (SuSFS) rules after every reboot", Config.DEF_BOOT),
         };
 
         LinearLayout box = findViewById(R.id.togglesContainer);
@@ -159,26 +139,6 @@ public class MainActivity extends AppCompatActivity {
             row.setOnClickListener(v -> sw.toggle());
             box.addView(row);
         }
-    }
-
-    // ---------------------------------------------------------------- apply
-
-    private void applyToKernel(final ExtendedFloatingActionButton fab) {
-        fab.setEnabled(false);
-        fab.setText("Applying…");
-        new Thread(() -> {
-            final SusfsApplier.Result r = SusfsApplier.apply(prefs);
-            runOnUiThread(() -> {
-                fab.setEnabled(true);
-                fab.setText("Apply to kernel (SuSFS)");
-                if (isFinishing()) return;
-                new MaterialAlertDialogBuilder(this)
-                        .setTitle("Apply to kernel")
-                        .setMessage(r.summary())
-                        .setPositiveButton("OK", null)
-                        .show();
-            });
-        }).start();
     }
 
     // ---------------------------------------------------------------- list cards
