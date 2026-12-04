@@ -15,3 +15,4 @@ RootFileHider/
         └── java/com/rootfilehider/app/
             ├── MainActivity.java      # UI: File path add/delete + SuSFS apply
             └── FileHideHook.java      # Hides ONLY the files you added in the list
+thanks for reaching this repo.
