@@ -1,78 +1,106 @@
 package com.rootfilehider.app;
 
+import android.annotation.SuppressLint;
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Bundle;
-import android.text.TextUtils;
-import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.Toast;
+
 import androidx.appcompat.app.AppCompatActivity;
+
+import java.io.DataOutputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final String PREFS_NAME = "PathPrefs";
-    private static final String KEY_PATHS = "saved_paths";
+    private static final String PREFS_NAME = "hidden_files_prefs";
+    private static final String KEY_PATHS = "hidden_paths";
 
-    private EditText editTextPath;
-    private Button buttonAdd;
-    private ListView listViewPaths;
+    private SharedPreferences prefs;
     private ArrayList<String> pathList;
     private ArrayAdapter<String> adapter;
-    private SharedPreferences preferences;
 
+    @SuppressLint("WorldReadableFiles")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        editTextPath = findViewById(R.id.editTextPath);
-        buttonAdd = findViewById(R.id.buttonAdd);
-        listViewPaths = findViewById(R.id.listViewPaths);
+        try {
+            // LSPosed XSharedPreferences ke liye world-readable mode
+            prefs = getSharedPreferences(PREFS_NAME, Context.MODE_WORLD_READABLE);
+        } catch (SecurityException e) {
+            // Agar LSPosed module abhi enable nahi hai
+            prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            Toast.makeText(this, "Enable module in LSPosed first!", Toast.LENGTH_LONG).show();
+        }
 
-        preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        EditText pathInput = findViewById(R.id.pathInput);
+        Button addBtn = findViewById(R.id.addBtn);
+        ListView listView = findViewById(R.id.hiddenListView);
 
-        pathList = new ArrayList<>(loadPaths());
+        Set<String> savedSet = prefs.getStringSet(KEY_PATHS, new HashSet<>());
+        pathList = new ArrayList<>(savedSet);
+
         adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, pathList);
-        listViewPaths.setAdapter(adapter);
+        listView.setAdapter(adapter);
 
-        buttonAdd.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                String path = editTextPath.getText().toString().trim();
-                if (!TextUtils.isEmpty(path)) {
-                    if (!pathList.contains(path)) {
-                        pathList.add(path);
-                        adapter.notifyDataSetChanged();
-                        savePaths();
-                        editTextPath.setText("");
-                    } else {
-                        Toast.makeText(MainActivity.this, "Path already exists", Toast.LENGTH_SHORT).show();
-                    }
-                }
+        // Naya file/folder path hide list me add karna
+        addBtn.setOnClickListener(v -> {
+            String rawPath = pathInput.getText().toString().trim();
+            if (rawPath.isEmpty() || !rawPath.startsWith("/")) {
+                Toast.makeText(this, "Valid root path dalein (e.g. /data/local/tmp/file)", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            // Trailing slash hatana (agar sirf "/" nahi hai)
+            if (rawPath.length() > 1 && rawPath.endsWith("/")) {
+                rawPath = rawPath.substring(0, rawPath.length() - 1);
+            }
+
+            if (!pathList.contains(rawPath)) {
+                pathList.add(rawPath);
+                savePaths();
+                applySusfsPath(rawPath); // Kernel level hiding (agar SuSFS hai)
+                adapter.notifyDataSetChanged();
+                pathInput.setText("");
+                Toast.makeText(this, "Hidden: " + rawPath, Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Already in hide list", Toast.LENGTH_SHORT).show();
             }
         });
 
-        listViewPaths.setOnItemClickListener((parent, view, position, id) -> {
-            pathList.remove(position);
-            adapter.notifyDataSetChanged();
+        // List item par tap karke unhide (remove) karna
+        listView.setOnItemClickListener((parent, view, position, id) -> {
+            String removed = pathList.remove(position);
             savePaths();
-            Toast.makeText(MainActivity.this, "Path removed", Toast.LENGTH_SHORT).show();
+            adapter.notifyDataSetChanged();
+            Toast.makeText(this, "Unhidden: " + removed + " (Reboot if SuSFS was used)", Toast.LENGTH_SHORT).show();
         });
     }
 
-    private Set<String> loadPaths() {
-        return preferences.getStringSet(KEY_PATHS, new HashSet<>());
+    private void savePaths() {
+        prefs.edit().putStringSet(KEY_PATHS, new HashSet<>(pathList)).apply();
     }
 
-    private void savePaths() {
-        SharedPreferences.Editor editor = preferences.edit();
-        editor.putStringSet(KEY_PATHS, new HashSet<>(pathList));
-        editor.apply();
+    // KernelSU + SuSFS support: Kernel level par bhi path hide karne ke liye
+    private void applySusfsPath(String path) {
+        new Thread(() -> {
+            try {
+                Process p = Runtime.getRuntime().exec("su");
+                DataOutputStream os = new DataOutputStream(p.getOutputStream());
+                os.writeBytes("ksu_susfs add_sus_path \"" + path + "\"\n");
+                os.writeBytes("exit\n");
+                os.flush();
+                p.waitFor();
+            } catch (Exception ignored) {
+                // Non-SuSFS devices par LSPosed hook fallback kaam karega
+            }
+        }).start();
     }
 }
