@@ -13,8 +13,7 @@ RootFileHider/
 ├── build.gradle
 
 └── app/
-
-    ├── build.gradle
+├── build.gradle
     
     └── src/main/
     
