@@ -1,46 +1,36 @@
 # RootFileHider
 
-An Xposed/LSPosed module combined with SuSFS kernel integration to hide specific user-defined file and directory paths on Android.
+An Xposed/LSPosed module combined with SuSFS kernel integration to hide root-related files and directories from selected apps on Android.
 
-## File Structure
+## Features
+
+* **Hide Custom Recovery**: TWRP / OrangeFox folders on internal storage and leftover recovery files
+* **Hide Non-standard /sdcard Paths**: hides every top-level folder except the standard ones (Alarms, Android, Audiobooks, DCIM, Documents, Download, Movies, Music, Notifications, Pictures, Podcasts, Recordings, Ringtones, MIUI). An allow-list keeps your own folders visible.
+* **Hide Non-standard /sdcard/Android Paths**: anything in `Android/` except `data`, `media`, `obb`
+* **Hide /data/local/tmp Paths**
+* **Hide Suspicious PTYs**: `/dev/pts/<n>` entries
+* **Custom paths**: add or remove any file/folder, with undo
+* **Apply on boot**: SuSFS rules are lost on reboot, so they are re-sent after boot
+* **Status card**: shows whether the LSPosed module is active and whether root and `ksu_susfs` are available
+* Material 3 UI with dynamic colors, edge-to-edge layout
+
+## How it works
+
+1. **Java layer (LSPosed)**: `FileHideHook` hooks `java.io.File` (exists/isFile/isDirectory/can*/length/lastModified/list/listFiles), `FileInputStream`, and `libcore.io.Linux` (`access`, `stat`, `lstat`, `open`), which also covers `java.nio`. Hidden paths return "not found". Only app processes with uid >= 10000 are affected.
+2. **Kernel layer (SuSFS)**: **Apply to kernel** runs `ksu_susfs add_sus_path` for the custom paths and for the current contents of the folders the enabled rules cover. This also catches native code that bypasses Java.
+3. `HideRules` is the single rule engine used by both the hook and the UI (pure Java, unit-testable).
+
+Java hooks only apply to apps selected in the module scope in LSPosed. Restart a target app after changing settings.
+
+## File structure
 
 ```text
-RootFileHider/
-├── .github/workflows/build.yml          # GitHub Actions (Auto APK build)
-├── settings.gradle
-├── build.gradle
-└── app/
-    ├── build.gradle
-    └── src/main/
-        ├── AndroidManifest.xml
-        ├── assets/
-        │   └── xposed_init              # Hook entry point
-        ├── res/layout/
-        │   └── activity_main.xml        # Input box + Add button + ListView
-        └── java/com/rootfilehider/app/
-            ├── MainActivity.java        # UI: File path add/delete + SuSFS apply
-            └── FileHideHook.java        # Hides ONLY the files you added in the list
+app/src/main/java/com/rootfilehider/app/
+├── HideRules.java      # rule engine (which path is hidden)
+├── Config.java         # pref keys/defaults, world-readable prefs for LSPosed
+├── FileHideHook.java   # LSPosed hooks
+├── SusfsApplier.java   # root shell + ksu_susfs add_sus_path
+├── BootReceiver.java   # re-apply on boot
+├── App.java            # dynamic colors
+└── MainActivity.java   # Material 3 UI
 ```
-
-## Key Features
-
-* **Targeted Path Hiding:** Conceals only the specific file and directory paths manually added to the user list rather than blocking broad system directories.
-* **Dual-Layer Concealment:** Combines Java-level framework hooking (Xposed/LSPosed) with kernel-level filesystem spoofing (SuSFS) for comprehensive root and file hiding.
-* **Dynamic List Management:** Allows adding and removing custom target file paths on the fly via the `MainActivity` interface without requiring a module rebuild.
-* **Automated CI Builds:** Configured with GitHub Actions (`.github/workflows/build.yml`) to automatically compile and package the APK on repository updates.
-
-## Working Algorithm
-
-1. **Configuration & Storage (`MainActivity.java`)**
-   * The user enters target file paths (e.g., `/data/adb/magisk`, `/system/bin/su`) in the UI (`activity_main.xml`).
-   * Validated paths are saved to a shared configuration accessible by both the hook module and root shell commands.
-   * When applied, `MainActivity` executes root shell commands to register those exact paths with the **SuSFS** kernel interface (`ksu_susfs add_sus_path`), hiding them at the VFS/kernel level.
-
-2. **Module Initialization (`xposed_init` → `FileHideHook.java`)**
-   * When a target app process starts, the Xposed framework reads `assets/xposed_init` and invokes `FileHideHook.handleLoadPackage()`.
-   * The hook loads the user-defined blacklist of paths from the shared configuration.
-
-3. **API Interception & Filtering (`FileHideHook.java`)**
-   * **Existence & Metadata Checks:** Hooks `java.io.File` methods (`exists()`, `isFile()`, `isDirectory()`, `canRead()`, `length()`). If the queried path matches an entry in the user's list, the hook forces a `false` or `0` return value.
-   * **Directory Listing Scrubbing:** Hooks `File.list()` and `File.listFiles()`. When an app scans a parent directory, the hook intercepts the returned array and strips out any filenames matching the hidden paths before passing the list back to the caller.
-   * **Native/NIO File Access:** Intercepts `java.nio.file.Files` and `UnixFileSystem` lookups to throw a `FileNotFoundException` or `NoSuchFileException` when a blacklisted path is queried directly.
