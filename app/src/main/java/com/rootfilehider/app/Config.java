@@ -12,6 +12,7 @@ public final class Config {
 
     public static final String KEY_PATHS = "hidden_paths";          // custom paths (kept for compatibility)
     public static final String KEY_ALLOWED = "allowed_sdcard";      // whitelisted top-level /sdcard folders
+    public static final String KEY_HIDDEN_APPS = "hidden_apps";     // package names hidden from scoped apps
     public static final String KEY_RECOVERY = "hide_recovery";
     public static final String KEY_SDCARD = "hide_sdcard_nonstd";
     public static final String KEY_ANDROID = "hide_android_nonstd";
@@ -32,7 +33,8 @@ public final class Config {
                 p.getBoolean(KEY_LOCAL_TMP, DEF_LOCAL_TMP),
                 p.getBoolean(KEY_PTY, DEF_PTY),
                 p.getStringSet(KEY_PATHS, null),
-                p.getStringSet(KEY_ALLOWED, null));
+                p.getStringSet(KEY_ALLOWED, null),
+                p.getStringSet(KEY_HIDDEN_APPS, null));
     }
 
     /** World-readable prefs so LSPosed's XSharedPreferences can read them; falls back to private. */

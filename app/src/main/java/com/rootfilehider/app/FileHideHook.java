@@ -39,6 +39,10 @@ public class FileHideHook implements IXposedHookLoadPackage {
 
         XSharedPreferences prefs = new XSharedPreferences(SELF, Config.PREFS_NAME);
         final HideRules rules = Config.load(prefs);
+
+        // App hiding always runs: the module conceals its own package even with an empty list.
+        AppHider.install(rules.hiddenApps, SELF);
+
         if (rules.isEmpty()) return;
 
         hookJavaIo(rules);

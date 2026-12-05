@@ -1,11 +1,15 @@
 package com.rootfilehider.app;
 
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -15,8 +19,9 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
-import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.snackbar.Snackbar;
@@ -66,15 +71,15 @@ public class MainActivity extends AppCompatActivity {
         prefs = Config.open(this);
 
         buildToggles();
+        new AppsSection(findViewById(R.id.appsCard));
         new PathSection(findViewById(R.id.customCard), Config.KEY_PATHS,
                 "Custom paths",
                 "Any file or folder. The path and everything below it is hidden.",
-                "Path (e.g. /data/adb/magisk)", true);
+                "Absolute path, e.g. /data/adb/magisk", true);
         new PathSection(findViewById(R.id.allowedCard), Config.KEY_ALLOWED,
                 "Allowed /sdcard folders",
                 "Top-level folders that stay visible when \"Hide Non-standard /sdcard Paths\" is on.",
-                "Folder name (e.g. MyAppFolder)", false);
-
+                "Folder name, e.g. MyAppFolder", false);
     }
 
     @Override
@@ -143,11 +148,15 @@ public class MainActivity extends AppCompatActivity {
 
     // ---------------------------------------------------------------- list cards
 
-    /** One card with an input field, an Add button and a removable list of entries. */
+    /**
+     * One card with an input field (Add is its end icon) and a removable list of entries.
+     * Absolute paths are shown as rows; single folder names are shown as chips.
+     */
     private final class PathSection {
         private final String key;
         private final boolean absolute;
         private final LinearLayout rows;
+        private final ChipGroup chips;
         private final TextView empty;
         private final TextInputLayout inputLayout;
         private final TextInputEditText input;
@@ -159,22 +168,34 @@ public class MainActivity extends AppCompatActivity {
             ((TextView) card.findViewById(R.id.sectionTitle)).setText(title);
             ((TextView) card.findViewById(R.id.sectionHint)).setText(hint);
             rows = card.findViewById(R.id.rows);
+            chips = card.findViewById(R.id.chips);
             empty = card.findViewById(R.id.emptyText);
             inputLayout = card.findViewById(R.id.inputLayout);
             input = card.findViewById(R.id.input);
             inputLayout.setHint(inputHint);
+            empty.setText(absolute ? "No custom paths yet" : "No folders allowed yet");
+            if (!absolute) {
+                chips.setVisibility(View.VISIBLE);
+                rows.setVisibility(View.GONE);
+            }
 
             items = new ArrayList<>(prefs.getStringSet(key, new HashSet<>()));
             Collections.sort(items);
 
-            MaterialButton add = card.findViewById(R.id.addBtn);
-            add.setOnClickListener(v -> submit());
+            inputLayout.setEndIconOnClickListener(v -> submit());
             input.setOnEditorActionListener((tv, actionId, ev) -> {
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
                     submit();
                     return true;
                 }
                 return false;
+            });
+            input.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void afterTextChanged(android.text.Editable s) {
+                    inputLayout.setError(null);
+                }
             });
             render();
         }
@@ -228,11 +249,83 @@ public class MainActivity extends AppCompatActivity {
 
         private void render() {
             rows.removeAllViews();
+            chips.removeAllViews();
             LayoutInflater inflater = getLayoutInflater();
             for (final String item : items) {
-                View row = inflater.inflate(R.layout.item_path, rows, false);
-                ((TextView) row.findViewById(R.id.pathText)).setText(item);
-                ((ImageButton) row.findViewById(R.id.removeBtn)).setOnClickListener(v -> remove(item));
+                if (absolute) {
+                    View row = inflater.inflate(R.layout.item_path, rows, false);
+                    ((TextView) row.findViewById(R.id.pathText)).setText(item);
+                    ((ImageButton) row.findViewById(R.id.removeBtn)).setOnClickListener(v -> remove(item));
+                    rows.addView(row);
+                } else {
+                    Chip chip = (Chip) inflater.inflate(R.layout.item_chip, chips, false);
+                    chip.setText(item);
+                    chip.setOnCloseIconClickListener(v -> remove(item));
+                    chips.addView(chip);
+                }
+            }
+            empty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /** "Hidden apps" card: picker button plus the list of selected packages. */
+    private final class AppsSection {
+        private final LinearLayout rows;
+        private final TextView empty;
+        private final ArrayList<String> items;
+
+        AppsSection(View card) {
+            rows = card.findViewById(R.id.rows);
+            empty = card.findViewById(R.id.emptyText);
+            items = new ArrayList<>(prefs.getStringSet(Config.KEY_HIDDEN_APPS, new HashSet<>()));
+            Collections.sort(items);
+            card.findViewById(R.id.selectAppsBtn).setOnClickListener(v ->
+                    AppPicker.show(MainActivity.this, new HashSet<>(items), selected -> {
+                        items.clear();
+                        items.addAll(selected);
+                        Collections.sort(items);
+                        save();
+                        render();
+                    }));
+            render();
+        }
+
+        private void save() {
+            prefs.edit().putStringSet(Config.KEY_HIDDEN_APPS, new HashSet<>(items)).apply();
+        }
+
+        private void remove(final String pkg) {
+            items.remove(pkg);
+            save();
+            render();
+            Snackbar.make(root, "Removed " + pkg, Snackbar.LENGTH_LONG)
+                    .setAction("UNDO", v -> {
+                        items.add(pkg);
+                        Collections.sort(items);
+                        save();
+                        render();
+                    }).show();
+        }
+
+        private void render() {
+            rows.removeAllViews();
+            PackageManager pm = getPackageManager();
+            LayoutInflater inflater = getLayoutInflater();
+            for (final String pkg : items) {
+                View row = inflater.inflate(R.layout.item_app, rows, false);
+                CharSequence label = pkg;
+                Drawable icon;
+                try {
+                    ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                    label = pm.getApplicationLabel(ai);
+                    icon = pm.getApplicationIcon(ai);
+                } catch (PackageManager.NameNotFoundException e) {
+                    icon = pm.getDefaultActivityIcon(); // not installed (any more), still in the list
+                }
+                ((ImageView) row.findViewById(R.id.appIcon)).setImageDrawable(icon);
+                ((TextView) row.findViewById(R.id.appName)).setText(label);
+                ((TextView) row.findViewById(R.id.appPkg)).setText(pkg);
+                ((ImageButton) row.findViewById(R.id.removeBtn)).setOnClickListener(v -> remove(pkg));
                 rows.addView(row);
             }
             empty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
